@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
-import { CheckCircle2, ArrowUpRight } from 'lucide-react';
+import { motion, useMotionValue, useSpring, useTransform, useMotionTemplate } from 'framer-motion';
+import { CheckCircle2 } from 'lucide-react';
 import { useCardTransition } from '../../context/CardTransitionContext';
 
 const SECTIONS = [
@@ -69,7 +69,7 @@ const SECTIONS = [
   },
 ];
 
-// Distinct fly-in origins from all 4 corners and screen directions for smooth entrance
+// Preserved distinct fly-in origins from all 4 corners and screen directions for smooth aerodynamic entrance
 const FLY_IN_ORIGINS = [
   { x: -480, y: -320, rotateZ: -30, rotateY: 35, scale: 0.45 }, // Top-Left
   { x: 480, y: -280, rotateZ: 30, rotateY: -35, scale: 0.45 },  // Top-Right
@@ -80,7 +80,7 @@ const FLY_IN_ORIGINS = [
   { x: 440, y: 320, rotateZ: 30, rotateY: -30, scale: 0.45 },   // Bottom-Right
 ];
 
-// Sub-component for individual card with 3D tilt and holographic shine
+// Sub-component for individual card with hardware-accelerated 3D tilt & smooth aerodynamic flight
 function HeroDeckCard({
   section,
   index,
@@ -94,16 +94,26 @@ function HeroDeckCard({
   isMobile,
   radius,
   angleStepDeg,
-  heroSpotlight,
 }) {
-  const [tilt, setTilt] = useState({ rotateX: 0, rotateY: 0, shineX: 50, shineY: 50 });
   const isHovered = hoveredIdx === index;
   const isSelected = selectedIdx === index;
   const isInteracting = isHovered || isSelected;
   const diffFromMid = index - midIndex;
   const origin = FLY_IN_ORIGINS[index % FLY_IN_ORIGINS.length];
 
-  // Trigonometric Radial Circle Coordinates
+  // Motion values for smooth hardware-accelerated 3D tilt (0 React re-renders on mousemove)
+  const tiltX = useMotionValue(0);
+  const tiltY = useMotionValue(0);
+  const springRotateX = useSpring(tiltX, { stiffness: 350, damping: 26 });
+  const springRotateY = useSpring(tiltY, { stiffness: 350, damping: 26 });
+
+  // Holographic reflection coordinates linked to tilt motion values
+  const shineX = useSpring(useTransform(tiltY, [-20, 20], [15, 85]), { stiffness: 300, damping: 28 });
+  const shineY = useSpring(useTransform(tiltX, [20, -20], [15, 85]), { stiffness: 300, damping: 28 });
+  const foilGrad = useMotionTemplate`radial-gradient(circle 140px at ${shineX}% ${shineY}%, rgba(255,255,255,0.7), rgba(125,211,252,0.4) 25%, rgba(232,121,249,0.25) 50%, rgba(251,191,36,0.15) 75%, transparent 100%)`;
+  const specularGrad = useMotionTemplate`linear-gradient(${useTransform(shineX, [0, 100], [70, 160])}deg, transparent 25%, rgba(255,255,255,0.4) 48%, rgba(255,255,255,0.7) 50%, rgba(255,255,255,0.4) 52%, transparent 75%)`;
+
+  // Trigonometric Radial Arc Geometry
   const angleDeg = diffFromMid * angleStepDeg;
   const angleRad = (angleDeg * Math.PI) / 180;
 
@@ -112,43 +122,35 @@ function HeroDeckCard({
   const baseY = (1 - Math.cos(angleRad)) * radius;
   const baseRotate = angleDeg;
   const baseScale = 1 - Math.abs(diffFromMid) * (isMobile ? 0.025 : 0.035);
+
   // Right-to-Left cascade stacking: Home (index 0) sits in front, cascade flows to right
   const baseZIndex = isHovered ? 60 : isSelected ? 45 : 20 + (totalCards - 1 - index);
 
   // Radial outward lift vector when hovered or selected
-  const liftDistance = isHovered ? (isMobile ? 22 : 34) : isSelected ? (isMobile ? 8 : 12) : 0;
+  const liftDistance = isHovered ? (isMobile ? 24 : 36) : isSelected ? (isMobile ? 8 : 12) : 0;
   const liftX = Math.sin(angleRad) * liftDistance;
   const liftY = -Math.cos(angleRad) * liftDistance;
 
-  // Compute active light reflection coordinates (local card hover vs global hero spotlight)
-  const currentShineX = isHovered
-    ? tilt.shineX
-    : heroSpotlight.active
-      ? heroSpotlight.x * 100
-      : 50;
-  const currentShineY = isHovered
-    ? tilt.shineY
-    : heroSpotlight.active
-      ? heroSpotlight.y * 100
-      : 50;
-  const foilOpacity = isHovered ? 0.45 : heroSpotlight.active ? 0.18 : 0;
+  // Sibling card deflection: subtle parting of neighboring cards when one is hovered
+  const isHoveringAny = hoveredIdx !== null;
+  const diffFromHovered = isHoveringAny ? index - hoveredIdx : 0;
+  const isNeighbor = Math.abs(diffFromHovered) === 1;
+  const siblingShiftX = isNeighbor ? (diffFromHovered > 0 ? 8 : -8) : 0;
+  const siblingRotate = isNeighbor ? (diffFromHovered > 0 ? 2 : -2) : 0;
 
   const handlePointerMove = (e) => {
     const rect = e.currentTarget.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const x = (e.clientX - rect.left) / rect.width - 0.5; // -0.5 to 0.5
     const y = (e.clientY - rect.top) / rect.height - 0.5; // -0.5 to 0.5
-    setTilt({
-      rotateX: -y * 22,
-      rotateY: x * 22,
-      shineX: (x + 0.5) * 100,
-      shineY: (y + 0.5) * 100,
-    });
+    tiltX.set(-y * 20);
+    tiltY.set(x * 20);
   };
 
   const handlePointerLeave = () => {
     setHoveredIdx(null);
-    setTilt({ rotateX: 0, rotateY: 0, shineX: 50, shineY: 50 });
+    tiltX.set(0);
+    tiltY.set(0);
   };
 
   return (
@@ -160,38 +162,51 @@ function HeroDeckCard({
         rotateZ: origin.rotateZ,
         rotateY: origin.rotateY,
         scale: origin.scale,
+        filter: 'blur(8px)',
       }}
       animate={
         isInView
           ? {
-              opacity: 1,
-              x: baseX + liftX,
-              y: baseY + liftY,
-              rotateZ: isHovered ? baseRotate * 0.9 : baseRotate,
-              scale: isHovered ? (isMobile ? 1.1 : 1.15) : isSelected ? (isMobile ? 1.03 : 1.05) : baseScale,
-              rotateY: isHovered ? diffFromMid * -2 : diffFromMid * (isMobile ? -2.5 : -3.5),
-            }
+            opacity: 1,
+            x: baseX + liftX + siblingShiftX,
+            y: baseY + liftY,
+            rotateZ: isHovered ? baseRotate * 0.88 : (baseRotate + siblingRotate),
+            scale: isHovered ? (isMobile ? 1.1 : 1.15) : isSelected ? (isMobile ? 1.03 : 1.05) : baseScale,
+            rotateY: isHovered ? diffFromMid * -1.8 : diffFromMid * (isMobile ? -2.2 : -3.2),
+            filter: 'blur(0px)',
+          }
           : {
-              opacity: 0,
-              x: origin.x,
-              y: origin.y,
-              rotateZ: origin.rotateZ,
-              rotateY: origin.rotateY,
-              scale: origin.scale,
-            }
+            opacity: 0,
+            x: origin.x,
+            y: origin.y,
+            rotateZ: origin.rotateZ,
+            rotateY: origin.rotateY,
+            scale: origin.scale,
+            filter: 'blur(8px)',
+          }
       }
       transition={
         !isInView
-          ? { duration: 0.18, ease: 'easeIn' }
+          ? {
+            duration: 0.42,
+            ease: [0.32, 0, 0.67, 0],
+          }
           : isInteracting
-            ? { type: 'spring', stiffness: 350, damping: 26, delay: 0 }
+            ? {
+              type: 'spring',
+              stiffness: 320,
+              damping: 24,
+              mass: 0.6,
+            }
             : {
-                type: 'spring',
-                stiffness: 105,
-                damping: 17,
-                mass: 0.8,
-                delay: index * 0.055,
-              }
+              type: 'spring',
+              stiffness: 85,
+              damping: 14,
+              mass: 0.85,
+              delay: index * 0.065,
+              opacity: { duration: 0.5, ease: 'easeOut', delay: index * 0.065 },
+              filter: { duration: 0.6, ease: 'easeOut', delay: index * 0.065 },
+            }
       }
       onPointerEnter={() => setHoveredIdx(index)}
       onPointerMove={handlePointerMove}
@@ -202,48 +217,44 @@ function HeroDeckCard({
         position: 'absolute',
         transformStyle: 'preserve-3d',
         perspective: 1000,
+        willChange: 'transform, filter, opacity',
       }}
       className="cursor-pointer group touch-manipulation"
     >
-      {/* 3D Dynamic Tilt Wrapper */}
+      {/* 3D Dynamic Tilt Wrapper (runs on GPU compositor with 0 React re-renders) */}
       <motion.div
-        animate={{
-          rotateX: isHovered ? tilt.rotateX : 0,
-          rotateY: isHovered ? tilt.rotateY : 0,
-          z: isHovered ? 30 : 0,
+        style={{
+          rotateX: springRotateX,
+          rotateY: springRotateY,
+          z: isHovered ? 32 : 0,
+          transformStyle: 'preserve-3d',
         }}
-        transition={{ type: 'spring', stiffness: 400, damping: 28 }}
-        style={{ transformStyle: 'preserve-3d' }}
         className={`
           relative w-[110px] xs:w-[122px] sm:w-[145px] md:w-[160px] lg:w-[170px] h-[168px] xs:h-[185px] sm:h-[215px] md:h-[235px] lg:h-[250px] rounded-xl sm:rounded-2xl p-1.5 sm:p-2 bg-white/95 border transition-shadow duration-300 backdrop-blur-xl
           ${isHovered
-            ? 'border-sky-400/80 shadow-[0_12px_28px_rgba(14,165,233,0.2),0_0_12px_rgba(56,189,248,0.1)]'
+            ? 'border-sky-400/90 shadow-[0_16px_36px_rgba(14,165,233,0.24),0_0_16px_rgba(56,189,248,0.15)]'
             : isSelected
-              ? 'border-blue-400/90 shadow-[0_10px_25px_rgba(59,130,246,0.25)]'
+              ? 'border-blue-400/90 shadow-[0_12px_28px_rgba(59,130,246,0.25)]'
               : 'border-slate-200/90 shadow-[0_6px_20px_rgba(0,0,0,0.06)] group-hover:border-sky-300'
           }
         `}
       >
-        {/* Holographic Prismatic Foil Overlay (Reactive to Global Spotlight & Local Hover) */}
-        <div
+        {/* Holographic Prismatic Foil Overlay (Smoothly interpolated via motion template) */}
+        <motion.div
           className="pointer-events-none absolute inset-0 rounded-xl sm:rounded-2xl overflow-hidden transition-opacity duration-300 z-30"
-          style={{ opacity: foilOpacity }}
+          style={{ opacity: isHovered ? 0.48 : 0 }}
         >
           {/* Prismatic Radial Sheen */}
-          <div
-            className="absolute inset-0 mix-blend-color-dodge opacity-40 transition-all duration-75 ease-out"
-            style={{
-              background: `radial-gradient(circle 140px at ${currentShineX}% ${currentShineY}%, rgba(255,255,255,0.7), rgba(125,211,252,0.4) 25%, rgba(232,121,249,0.25) 50%, rgba(251,191,36,0.15) 75%, transparent 100%)`,
-            }}
+          <motion.div
+            className="absolute inset-0 mix-blend-color-dodge opacity-40"
+            style={{ background: foilGrad }}
           />
           {/* Specular Diagonal Reflection Light Bar */}
-          <div
-            className="absolute inset-0 mix-blend-overlay opacity-25 transition-all duration-75 ease-out"
-            style={{
-              background: `linear-gradient(${115 + (currentShineX - 50) * 0.9}deg, transparent 25%, rgba(255,255,255,0.4) 48%, rgba(255,255,255,0.7) 50%, rgba(255,255,255,0.4) 52%, transparent 75%)`,
-            }}
+          <motion.div
+            className="absolute inset-0 mix-blend-overlay opacity-25"
+            style={{ background: specularGrad }}
           />
-        </div>
+        </motion.div>
 
         {/* Active selection glow ring */}
         {isSelected && (
@@ -297,11 +308,25 @@ export default function HeroDeckNav() {
   const [isInView, setIsInView] = useState(true);
   const [hoveredIdx, setHoveredIdx] = useState(null);
   const [selectedIdx, setSelectedIdx] = useState(null);
-  const [heroSpotlight, setHeroSpotlight] = useState({ x: 0.5, y: 0.5, active: false });
   const [screenWidth, setScreenWidth] = useState(
     typeof window !== 'undefined' ? window.innerWidth : 1200
   );
   const { triggerCardFlush } = useCardTransition();
+
+  // Motion values for global hero spotlight (zero re-render overhead while cards fly in)
+  const spotlightX = useMotionValue(0);
+  const spotlightY = useMotionValue(0);
+  const smoothGlowX = useSpring(spotlightX, { stiffness: 80, damping: 20 });
+  const smoothGlowY = useSpring(spotlightY, { stiffness: 80, damping: 20 });
+
+  // Responsive layout variables & geometry parameters
+  const isSmallMobile = screenWidth < 420;
+  const isMobile = screenWidth < 640;
+  const isTablet = screenWidth >= 640 && screenWidth < 1024;
+
+  const parallaxMultiplier = isMobile ? 0.2 : 0.35;
+  const deckParallaxX = useSpring(useTransform(spotlightX, (val) => val * parallaxMultiplier), { stiffness: 60, damping: 18 });
+  const deckParallaxY = useSpring(useTransform(spotlightY, (val) => val * parallaxMultiplier), { stiffness: 60, damping: 18 });
 
   // Track window resize for responsive layout computations
   useEffect(() => {
@@ -310,7 +335,7 @@ export default function HeroDeckNav() {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  // Global cursor tracking across the entire Hero section for virtual spotlight & reactive sheen
+  // Global cursor tracking with MotionValues (runs at 60/120fps with zero React component re-renders)
   useEffect(() => {
     const heroEl = document.getElementById('hero');
     if (!heroEl) return;
@@ -323,16 +348,19 @@ export default function HeroDeckNav() {
         e.clientX < rect.left ||
         e.clientX > rect.right
       ) {
-        setHeroSpotlight((prev) => (prev.active ? { x: 0.5, y: 0.5, active: false } : prev));
+        spotlightX.set(0);
+        spotlightY.set(0);
         return;
       }
-      const x = (e.clientX - rect.left) / rect.width; // 0.0 to 1.0
-      const y = (e.clientY - rect.top) / rect.height; // 0.0 to 1.0
-      setHeroSpotlight({ x, y, active: true });
+      const x = ((e.clientX - rect.left) / rect.width - 0.5) * 160;
+      const y = ((e.clientY - rect.top) / rect.height - 0.5) * 120;
+      spotlightX.set(x);
+      spotlightY.set(y);
     };
 
     const handlePointerLeave = () => {
-      setHeroSpotlight({ x: 0.5, y: 0.5, active: false });
+      spotlightX.set(0);
+      spotlightY.set(0);
     };
 
     heroEl.addEventListener('pointermove', handlePointerMove);
@@ -341,9 +369,9 @@ export default function HeroDeckNav() {
       heroEl.removeEventListener('pointermove', handlePointerMove);
       heroEl.removeEventListener('pointerleave', handlePointerLeave);
     };
-  }, []);
+  }, [spotlightX, spotlightY]);
 
-  // Replay card fly-in animation smoothly every time the user returns to the Hero section
+  // Replay card fly-in animation smoothly with hysteresis buffer to avoid scroll snap flutter
   useEffect(() => {
     const heroEl = document.getElementById('hero');
     const mainEl = document.querySelector('main');
@@ -351,7 +379,7 @@ export default function HeroDeckNav() {
 
     const observer = new IntersectionObserver(
       ([entry]) => {
-        if (entry.isIntersecting && entry.intersectionRatio >= 0.3) {
+        if (entry.isIntersecting && entry.intersectionRatio >= 0.25) {
           setIsInView(true);
           setSelectedIdx(null);
         } else if (!entry.isIntersecting || entry.intersectionRatio < 0.1) {
@@ -360,7 +388,7 @@ export default function HeroDeckNav() {
           setSelectedIdx(null);
         }
       },
-      { root: mainEl || null, threshold: [0.08, 0.3] }
+      { root: mainEl || null, threshold: [0.1, 0.25] }
     );
 
     observer.observe(heroEl);
@@ -375,11 +403,6 @@ export default function HeroDeckNav() {
   const totalCards = SECTIONS.length;
   const midIndex = (totalCards - 1) / 2;
 
-  // Responsive layout variables & Radial geometry parameters
-  const isSmallMobile = screenWidth < 420;
-  const isMobile = screenWidth < 640;
-  const isTablet = screenWidth >= 640 && screenWidth < 1024;
-
   const radius = isSmallMobile ? 200 : isMobile ? 250 : isTablet ? 320 : 380;
   const angleStepDeg = isSmallMobile ? 7.5 : isMobile ? 8.5 : isTablet ? 9.5 : 10.5;
 
@@ -388,25 +411,22 @@ export default function HeroDeckNav() {
 
   return (
     <div className="relative w-full max-w-xs sm:max-w-md lg:max-w-xl h-[280px] sm:h-[360px] md:h-[420px] lg:h-[460px] flex items-center justify-center select-none perspective-1000 -translate-x-3 sm:-translate-x-6 lg:-translate-x-10">
-      {/* Virtual Spotlight Follower Glow that responds to global Hero cursor */}
+      {/* Virtual Spotlight Follower Glow that responds smoothly to hero cursor */}
       <motion.div
-        animate={{
-          x: heroSpotlight.active ? (heroSpotlight.x - 0.5) * 160 : 0,
-          y: heroSpotlight.active ? (heroSpotlight.y - 0.5) * 120 : 0,
-          opacity: heroSpotlight.active ? 0.6 : 0.4,
+        style={{
+          x: smoothGlowX,
+          y: smoothGlowY,
         }}
-        transition={{ type: 'spring', stiffness: 100, damping: 22 }}
-        className={`absolute -inset-6 sm:-inset-10 bg-gradient-to-tr ${activeAccent} rounded-full blur-2xl sm:blur-3xl pointer-events-none transition-colors duration-500`}
+        className={`absolute -inset-6 sm:-inset-10 bg-gradient-to-tr ${activeAccent} rounded-full blur-2xl sm:blur-3xl opacity-45 pointer-events-none transition-colors duration-500`}
       />
       <div className="absolute w-48 sm:w-72 h-48 sm:h-72 bg-sky-200/40 rounded-full blur-[80px] sm:blur-[100px] pointer-events-none" />
 
-      {/* Interactive Deck Stack Container — wraps in a parallax drift layer */}
+      {/* Interactive Deck Stack Container — parallax drift layer driven by motion values */}
       <motion.div
-        animate={{
-          x: heroSpotlight.active ? (heroSpotlight.x - 0.5) * (isMobile ? 28 : 55) : 0,
-          y: heroSpotlight.active ? (heroSpotlight.y - 0.5) * (isMobile ? 20 : 36) : 0,
+        style={{
+          x: deckParallaxX,
+          y: deckParallaxY,
         }}
-        transition={{ type: 'spring', stiffness: 60, damping: 18, mass: 1.2 }}
         className="relative w-full h-[250px] sm:h-[320px] md:h-[380px] lg:h-[400px] flex items-center justify-center"
       >
         {SECTIONS.map((section, index) => (
@@ -424,7 +444,6 @@ export default function HeroDeckNav() {
             isMobile={isMobile}
             radius={radius}
             angleStepDeg={angleStepDeg}
-            heroSpotlight={heroSpotlight}
           />
         ))}
       </motion.div>
